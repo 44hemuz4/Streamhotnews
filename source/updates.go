@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "1.2.1"
+const version = "1.2.2"
 const repoURL = "https://github.com/44hemuz4/Streamhotnews"
 const releaseAPI = "https://api.github.com/repos/44hemuz4/Streamhotnews/releases/latest"
 const assetName = "StreamSvodka.exe"
@@ -220,7 +220,7 @@ func (a *App) checkUpdate(install bool, channels ...string) error {
 		a.mu.Unlock()
 		return errors.New("Обновление уже выполняется")
 	}
-	if install && (a.running || a.busy || a.lockJob) {
+	if install && (a.running || a.busy || a.lockJob || a.modelStatus.Busy) {
 		a.mu.Unlock()
 		return errors.New("Поставьте анализ на паузу перед обновлением")
 	}
@@ -488,12 +488,12 @@ func installPreview(root, archive, tag string, c Config) (string, error) {
 		}
 		return old, nil
 	}
-	if !filepath.IsAbs(c.Whisper) {
-		c.Whisper = filepath.Join(root, c.Whisper)
-	}
-	if !filepath.IsAbs(c.SpeechModel) {
-		c.SpeechModel = filepath.Join(root, c.SpeechModel)
-	}
+	if c.Whisper==whisperExe&&c.SpeechModel==whisperModel{
+  if whisperReady(root,c.Whisper,c.SpeechModel){c.Whisper=componentPath(root,c.Whisper);c.SpeechModel=componentPath(root,c.SpeechModel)}
+ }else{
+  if !filepath.IsAbs(c.Whisper){c.Whisper=componentPath(root,c.Whisper)}
+  if !filepath.IsAbs(c.SpeechModel){c.SpeechModel=componentPath(root,c.SpeechModel)}
+ }
 	settings, e := json.MarshalIndent(c, "", "  ")
 	if e != nil {
 		return "", e
