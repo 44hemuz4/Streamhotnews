@@ -1,28 +1,60 @@
-name: Go performance CI
+name: Build and publish Go preview
 on:
   push:
     branches: [go-migration]
-  pull_request:
-    paths: ['source/**', '.github/workflows/go-performance.yml']
+    paths: ['.github/workflows/go-performance.yml']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: go-preview-publish
+  cancel-in-progress: false
 jobs:
-  test:
+  preview:
+    if: github.ref == 'refs/heads/go-migration'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: source
+    timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
           cache: false
-      - run: go test -race ./...
-      - run: go vet ./...
-      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o ../StreamSvodka-preview.exe .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: StreamSvodka-Go-performance-preview
-          path: StreamSvodka-preview.exe
+      - name: Test Go and build Windows x64
+        working-directory: source
+        run: |
+          set -euo pipefail
+          go mod download
+          go test -race ./...
+          go vet ./...
+          go run ./cmd/makeicon
+          go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico app.ico -o icon_windows_amd64.syso
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags="-s -w -H windowsgui" -o ../StreamSvodka-Go-preview.exe .
+      - name: Package portable preview
+        run: |
+          set -euo pipefail
+          mkdir -p dist/StreamSvodka-Go-preview
+          cp StreamSvodka-Go-preview.exe dist/StreamSvodka-Go-preview/
+          cp SETUP_AI.cmd setup-ai.ps1 README_RU.txt PERFORMANCE_PREVIEW.md dist/StreamSvodka-Go-preview/
+          (cd dist && zip -qr StreamSvodka-Go-preview-preview1-windows-x64.zip StreamSvodka-Go-preview)
+          (cd dist && sha256sum StreamSvodka-Go-preview-preview1-windows-x64.zip > StreamSvodka-Go-preview-preview1-windows-x64.zip.sha256)
+          printf '%s\n' 'СтримСводка уже на Go: оптимизированы ожидание новостей OBS, буфер истории и блокировки при обработке состояния. Настройки и OBS URL сохранены. Для распознавания нужны локальные Whisper и Ollama.' '' 'ВНИМАНИЕ: экспериментальный pre-release. Распакуйте отдельно, не поверх стабильного приложения; не запускайте старый и новый экземпляры одновременно. Модели распознавания не включены. RAM/FPS на реальном ПК и интеграция с Windows/OBS не измерены. Обычные автообновления и стабильный релиз не изменены.' > dist/release-notes.md
+      - name: Publish preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag='go-preview-1'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Preview already exists; refusing to overwrite."
+            exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title 'СтримСводка — Go Performance Preview 1' --notes-file dist/release-notes.md dist/StreamSvodka-Go-preview-preview1-windows-x64.zip dist/StreamSvodka-Go-preview-preview1-windows-x64.zip.sha256
