@@ -90,7 +90,7 @@ func standardSpeech(c Config)bool{
  return filepath.Base(c.Whisper)=="whisper-cli.exe"&&filepath.Base(c.SpeechModel)=="ggml-base-q5_1.bin"&&filepath.Clean(filepath.Dir(c.Whisper))==filepath.Clean(filepath.Dir(c.SpeechModel))&&filepath.Base(filepath.Dir(c.Whisper))=="whisper"
 }
 func (a *App) beginModelsLocked(c Config,force bool)error{
- if a.running||a.busy||a.lockJob||a.updating||a.modelStatus.Busy{return fmt.Errorf("Поставьте анализ на паузу и дождитесь завершения задачи")}
+ if a.running||a.busy||a.lockJob||(a.updating||a.goUpdater.installing())||a.modelStatus.Busy{return fmt.Errorf("Поставьте анализ на паузу и дождитесь завершения задачи")}
  if force{c.Whisper=whisperExe;c.SpeechModel=whisperModel;c.Model=defaultTextModel}
  ctx,cancel:=context.WithTimeout(context.Background(),60*time.Minute)
  a.modelCancel=cancel

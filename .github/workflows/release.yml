@@ -1,7 +1,7 @@
 name: Windows release
 on:
   push:
-    branches: [main]
+    branches: [main, go-migration]
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,7 +22,8 @@ jobs:
         run: |
           go run ./cmd/makeicon
           go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico app.ico -o icon_windows_amd64.syso
-          go test ./...
+          go test -race ./...
+          go vet ./...
       - name: Build Windows EXE and package
         run: |
           VERSION="$(cat VERSION | tr -d '\r\n')"
@@ -41,5 +42,8 @@ jobs:
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "Version already released; not replacing assets."
           else
-            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "СтримСводка $VERSION" --notes-file CHANGELOG_RU.txt StreamSvodka.exe StreamSvodka.exe.sha256 "StreamSvodka_v$VERSION.zip"
+            [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
+            flags=(--latest=true)
+            if [[ "$VERSION" == *-* ]]; then flags=(--prerelease --latest=false); fi
+            gh release create "v$VERSION" "${flags[@]}" --target "$GITHUB_SHA" --title "СтримСводка $VERSION" --notes-file CHANGELOG_RU.txt StreamSvodka.exe StreamSvodka.exe.sha256 "StreamSvodka_v$VERSION.zip"
           fi

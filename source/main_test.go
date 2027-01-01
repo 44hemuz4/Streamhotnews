@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+ "time"
 )
 
 func TestSpeechAndWAV(t *testing.T) {
@@ -127,7 +128,7 @@ func TestIntroSettingAndMigration(t *testing.T) {
 }
 
 func TestUpdateSafety(t *testing.T) {
-	if newer("v1.2.0") || newer("v1.1.9") || !newer("v1.2.3") || newer("v1.3.0-beta") {
+	if newer("v1.2.0") || newer("v1.1.9") || !newer("v1.2.4") || newer("v1.3.0-beta") {
 		t.Fatal("version comparison")
 	}
 	a := ReleaseAsset{Name: "StreamSvodka.exe", URL: "https://github.com/44hemuz4/Streamhotnews/releases/download/v1.3.0/StreamSvodka.exe"}
@@ -194,5 +195,37 @@ func TestPreviewUnsafeArchive(t *testing.T) {
 	f.Close()
 	if e := extractPreview(p, root); e == nil {
 		t.Fatal("unsafe archive accepted")
+	}
+}
+
+func TestNewsWaitAndHistory(t *testing.T) {
+	a := &App{config: defaults()}
+	result := make(chan News, 1)
+	go func() { result <- a.waitNews(context.Background(), "", 4*time.Second) }()
+	a.demo()
+	select {
+	case n := <-result:
+		if n.ID == "" {
+			t.Fatal("not notified")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("publish not delivered")
+	}
+	id := a.current.ID
+	go func() { result <- a.waitNews(context.Background(), id, 4*time.Second) }()
+	a.clear()
+	select {
+	case n := <-result:
+		if n.ID != "" {
+			t.Fatal("clear not delivered")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("clear not delivered")
+	}
+	for i := 0; i < 30; i++ {
+		a.demo()
+	}
+	if len(a.history) != 20 || a.history[0].ID != a.current.ID {
+		t.Fatal("history capacity/order")
 	}
 }

@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "1.2.2"
+const version = "1.2.3"
 const repoURL = "https://github.com/44hemuz4/Streamhotnews"
 const releaseAPI = "https://api.github.com/repos/44hemuz4/Streamhotnews/releases/latest"
 const assetName = "StreamSvodka.exe"
@@ -207,128 +207,11 @@ func downloadAsset(ctx context.Context, root string, r Release, name string) (st
 	return path, sum, nil
 }
 func (a *App) checkUpdate(install bool, channels ...string) error {
-	channel := "stable"
-	if len(channels) > 0 && channels[0] != "" {
-		channel = channels[0]
-	}
-	if channel != "stable" && channel != "beta" {
-		return errors.New("Неизвестный канал обновлений")
-	}
-
-	a.mu.Lock()
-	if a.update.Busy {
-		a.mu.Unlock()
-		return errors.New("Обновление уже выполняется")
-	}
-	if install && (a.running || a.busy || a.lockJob || a.modelStatus.Busy) {
-		a.mu.Unlock()
-		return errors.New("Поставьте анализ на паузу перед обновлением")
-	}
-	a.update.Busy = true
-	a.update.Channel = channel
-	a.update.Available = false
-	a.update.Latest = ""
-	a.update.Notes = ""
-	a.update.Error = ""
-	a.update.Status = "Проверяю GitHub…"
-	if install {
-		a.updating = true
-	}
-	a.mu.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		finish := func(e error, status string) {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			a.update.Busy = false
-			a.updating = false
-			a.update.Status = status
-			if e != nil {
-				a.update.Error = cut(e.Error(), 400)
-			}
-		}
-		var r Release
-		var e error
-		name := assetName
-		if channel == "beta" {
-			r, name, e = latestPreview(ctx)
-		} else {
-			r, e = latestRelease(ctx)
-		}
-		if e != nil {
-			finish(e, "Проверка не удалась")
-			return
-		}
-		_, assetOK := findAsset(r, name)
-		available := (channel == "beta" || newer(r.Tag)) && assetOK
-		a.mu.Lock()
-		a.update.Latest = r.Tag
-		a.update.Notes = cut(r.Body, 3500)
-		a.update.Available = available
-		a.mu.Unlock()
-		if !available {
-			if newer(r.Tag) {
-				finish(errors.New("В релизе не найден EXE"), "Пакет недоступен")
-			} else {
-				finish(nil, "Установлена актуальная версия")
-			}
-			return
-		}
-		if !install {
-			finish(nil, "Доступна новая версия")
-			return
-		}
-		a.mu.Lock()
-		a.update.Status = "Скачиваю и проверяю SHA256…"
-		a.mu.Unlock()
-		if channel == "beta" {
-			p, _, e := downloadAsset(ctx, a.root, r, name)
-			if e != nil {
-				finish(e, "Загрузка Beta не удалась")
-				return
-			}
-			defer os.Remove(p)
-			a.mu.Lock()
-			c := a.config
-			a.mu.Unlock()
-			exe, e := installPreview(a.root, p, r.Tag, c)
-			os.Remove(p)
-			if e == nil {
-				e = launchPreview(exe)
-			}
-			if e != nil {
-				finish(e, "Не удалось установить Beta")
-				return
-			}
-			a.mu.Lock()
-			a.update.Status = "Запускаю Beta отдельно…"
-			a.mu.Unlock()
-			requestExit()
-			return
-		}
-		p, sum, e := downloadUpdate(ctx, a.root, r)
-		if e != nil {
-			finish(e, "Загрузка не удалась")
-			return
-		}
-		exe, e := os.Executable()
-		if e == nil {
-			e = launchInstaller(exe, p, sum)
-		}
-		if e != nil {
-			os.Remove(p)
-			finish(e, "Не удалось запустить установщик")
-			return
-		}
-		a.mu.Lock()
-		a.update.Status = "Перезапуск для установки…"
-		a.mu.Unlock()
-		// Keep the new process blocked until our executable exits.
-		time.Sleep(500 * time.Millisecond)
-		requestExit()
-	}()
-	return nil
+ channel:=a.goUpdater.snapshot(a.root).Channel
+ if len(channels)>0&&channels[0]!=""{channel=channels[0]}
+ a.mu.Lock();defer a.mu.Unlock()
+ if install&&(a.running||a.busy||a.lockJob||a.modelStatus.Busy){return errors.New("Поставьте анализ на паузу перед обновлением")}
+ return a.goUpdater.begin(a.root,"Streamhotnews","StreamSvodka.exe",channel,install)
 }
 func (a *App) previousUpdateResult() string {
 	b, e := os.ReadFile(filepath.Join(a.root, "update-result.txt"))
