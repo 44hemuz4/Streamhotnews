@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +75,7 @@ type App struct {
 	cancel                        context.CancelFunc
 	lockJob                       bool
 	sequence                      uint64
+	newsChanged                   chan struct{}
 	update                        UpdateState
 	updating                      bool
 	deviceCache                   []Device
@@ -167,15 +169,55 @@ func (a *App) publish(head, detail string, demo bool) {
 	now := time.Now()
 	c := a.config
 	a.current = News{fmt.Sprintf("%d-%d", now.UnixNano(), a.sequence), cut(head, 120), cut(detail, 230), now.UnixMilli(), now.Add(time.Duration(c.Duration) * time.Second).UnixMilli(), c.Theme, c.Sound, c.Volume, demo, c.Intro}
-	a.history = append([]News{a.current}, a.history...)
-	if len(a.history) > 20 {
-		a.history = a.history[:20]
+	if len(a.history) < 20 {
+		a.history = append(a.history, News{})
 	}
+	copy(a.history[1:], a.history)
+	a.history[0] = a.current
+	a.signalNewsLocked()
 }
 func (a *App) demo() {
 	a.publish("Местный игрок в Доту снова обвинил команду", "По данным вымышленной редакции, лесные крипы отказались давать комментарии.", true)
 }
-func (a *App) clear() { a.mu.Lock(); a.current = News{}; a.mu.Unlock() }
+
+// Caller owns a.mu. Broadcast only when the visible payload changes.
+func (a *App) signalNewsLocked() {
+	if a.newsChanged != nil {
+		close(a.newsChanged)
+	}
+	a.newsChanged = make(chan struct{})
+}
+func (a *App) clear() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.current.ID != "" {
+		a.current = News{}
+		a.signalNewsLocked()
+	}
+}
+func (a *App) waitNews(ctx context.Context, since string, wait time.Duration) News {
+	a.mu.Lock()
+	n := a.current
+	if n.ID != since || wait <= 0 {
+		a.mu.Unlock()
+		return n
+	}
+	if a.newsChanged == nil {
+		a.newsChanged = make(chan struct{})
+	}
+	ch := a.newsChanged
+	a.mu.Unlock()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	case <-ch:
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.current
+}
 func (a *App) start() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -506,10 +548,9 @@ func (a *App) handler() http.Handler {
 		w.Write(b)
 	})
 	mux.HandleFunc("/api/news", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		n := a.current
-		a.mu.Unlock()
-		jsonOut(w, n)
+		wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+		wait = clamp(wait, 0, 4)
+		jsonOut(w, a.waitNews(r.Context(), r.URL.Query().Get("since"), time.Duration(wait)*time.Second))
 	})
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Stream-Token") != a.token {
@@ -517,14 +558,25 @@ func (a *App) handler() http.Handler {
 			return
 		}
 		a.mu.Lock()
-		defer a.mu.Unlock()
-		if time.Since(a.deviceUpdated) > 30*time.Second {
-			a.deviceCache = devices()
+		// Device enumeration and response serialization must not hold the capture lock.
+		refresh := time.Since(a.deviceUpdated) > 30*time.Second
+		if refresh {
 			a.deviceUpdated = time.Now()
 		}
+		a.mu.Unlock()
+		if refresh {
+			list := devices()
+			a.mu.Lock()
+			a.deviceCache = list
+			a.mu.Unlock()
+		}
+		ramMB, updateResult := workingSetMB(), a.previousUpdateResult()
+		a.mu.Lock()
 		upd := a.update
 		upd.Version = version
-		jsonOut(w, map[string]any{"version": version, "ramMB": workingSetMB(), "shortcut": a.shortcutMessage, "update": upd, "updateResult": a.previousUpdateResult(), "updating": a.updating, "config": a.config, "running": a.running, "busy": a.busy, "status": a.status, "error": a.lastError, "transcript": a.transcript, "history": a.history, "url": baseURL + "/overlay", "devices": a.deviceCache})
+		snapshot := map[string]any{"version": version, "ramMB": ramMB, "shortcut": a.shortcutMessage, "update": upd, "updateResult": updateResult, "updating": a.updating, "config": a.config, "running": a.running, "busy": a.busy, "status": a.status, "error": a.lastError, "transcript": a.transcript, "history": append([]News(nil), a.history...), "url": baseURL + "/overlay", "devices": append([]Device(nil), a.deviceCache...)}
+		a.mu.Unlock()
+		jsonOut(w, snapshot)
 	})
 	mux.HandleFunc("/api/action", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.Header.Get("X-Stream-Token") != a.token {

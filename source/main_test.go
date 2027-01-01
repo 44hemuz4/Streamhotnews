@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSpeechAndWAV(t *testing.T) {
@@ -135,5 +136,37 @@ func TestUpdateSafety(t *testing.T) {
 	a.URL = "https://evil.example/44hemuz4/Streamhotnews/releases/download/v1.3.0/StreamSvodka.exe"
 	if safeAsset(a, "v1.3.0") {
 		t.Fatal("untrusted asset accepted")
+	}
+}
+
+func TestNewsWaitAndHistory(t *testing.T) {
+	a := &App{config: defaults()}
+	result := make(chan News, 1)
+	go func() { result <- a.waitNews(context.Background(), "", 4*time.Second) }()
+	a.demo()
+	select {
+	case n := <-result:
+		if n.ID == "" {
+			t.Fatal("not notified")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("publish not delivered")
+	}
+	id := a.current.ID
+	go func() { result <- a.waitNews(context.Background(), id, 4*time.Second) }()
+	a.clear()
+	select {
+	case n := <-result:
+		if n.ID != "" {
+			t.Fatal("clear not delivered")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("clear not delivered")
+	}
+	for i := 0; i < 30; i++ {
+		a.demo()
+	}
+	if len(a.history) != 20 || a.history[0].ID != a.current.ID {
+		t.Fatal("history capacity/order")
 	}
 }
