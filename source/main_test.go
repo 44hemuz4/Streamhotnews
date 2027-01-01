@@ -66,7 +66,8 @@ func TestHTTP(t *testing.T) {
 	if n.ID != "" {
 		t.Fatal("clear failed")
 	}
-	if w := call("POST", "/api/action", `{"action":"start"}`, "testtoken"); !strings.Contains(w.Body.String(), "SETUP_AI") {
+	a.config.Whisper = filepath.Join(a.root,"missing-custom.exe")
+ if w := call("POST", "/api/action", `{"action":"start"}`, "testtoken"); !strings.Contains(w.Body.String(), "Пользовательские") {
 		t.Fatal("dependency check", w.Body.String())
 	}
 	c := defaults()

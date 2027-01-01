@@ -81,17 +81,16 @@ type App struct {
 	deviceCache                   []Device
 	deviceUpdated                 time.Time
 	shortcutMessage               string
+ modelStatus ModelStatus
+ modelCancel context.CancelFunc
+ ollamaCancel context.CancelFunc
+ ollamaCmd *exec.Cmd
 }
 
 func defaults() Config {
 	return Config{"qwen2.5:1.5b", "whisper/whisper-cli.exe", "whisper/ggml-base-q5_1.bin", -1, 180, 12, 10, 2, 350, "Абсурдный, ироничный телевизионный эфир. Без травли и реальных обвинений.", "red", true, 22, true, true, true}
 }
-func (a *App) path(p string) string {
-	if filepath.IsAbs(p) {
-		return p
-	}
-	return filepath.Join(a.root, filepath.FromSlash(p))
-}
+func (a *App) path(p string) string {return componentPath(a.root,p)}
 func cut(s string, n int) string {
 	r := []rune(strings.TrimSpace(s))
 	if len(r) > n {
@@ -117,6 +116,7 @@ func normalize(c Config) Config {
 	c.Volume = clamp(c.Volume, 0, 100)
 	c.Style = cut(c.Style, 400)
 	c.Model = cut(c.Model, 100)
+	if c.Whisper==""{c.Whisper=whisperExe};if c.SpeechModel==""{c.SpeechModel=whisperModel}
 	if c.Model == "" {
 		c.Model = defaults().Model
 	}
@@ -221,7 +221,7 @@ func (a *App) waitNews(ctx context.Context, since string, wait time.Duration) Ne
 func (a *App) start() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.running || a.busy || a.lockJob || a.updating {
+	if a.running || a.busy || a.lockJob || a.updating || a.modelStatus.Busy {
 		return errors.New("Дождитесь завершения предыдущей задачи")
 	}
 	c := a.config
@@ -232,11 +232,13 @@ func (a *App) start() error {
 			c.SpeechModel = "whisper/ggml-base.bin"
 		}
 	}
-	for _, p := range []string{c.Whisper, c.SpeechModel} {
-		if fi, e := os.Stat(a.path(p)); e != nil || fi.IsDir() {
-			return fmt.Errorf("Не найден файл: %s. Запустите SETUP_AI.cmd", p)
-		}
-	}
+ if !whisperReady(a.root,c.Whisper,c.SpeechModel){
+  if !standardSpeech(c){return fmt.Errorf("Пользовательские пути Whisper недоступны. Укажите рабочие пути или переустановите стандартную модель.")}
+  return a.beginModelsLocked(c,false)
+ }
+ tags,e:=ollamaTags(context.Background())
+ if e!=nil||!hasOllamaModel(tags,c.Model){return a.beginModelsLocked(c,false)}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
 	a.running = true
@@ -472,7 +474,7 @@ func generate(ctx context.Context, c Config, conversation string) (string, strin
 }
 func (a *App) manualGenerate(s string) error {
 	a.mu.Lock()
-	if a.running || a.lockJob || a.updating {
+	if a.running || a.lockJob || a.updating || a.modelStatus.Busy {
 		a.mu.Unlock()
 		return errors.New("Поставьте прослушивание на паузу перед ручной генерацией")
 	}
@@ -484,6 +486,11 @@ func (a *App) manualGenerate(s string) error {
 		a.mu.Unlock()
 		return errors.New("Введите хотя бы пару слов")
 	}
+ tags,e:=ollamaTags(context.Background())
+ if e!=nil||!hasOllamaModel(tags,a.config.Model){
+  err:=a.beginModelsLocked(a.config,false);a.mu.Unlock();return err
+ }
+
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
 	a.lockJob = true
@@ -574,7 +581,7 @@ func (a *App) handler() http.Handler {
 		a.mu.Lock()
 		upd := a.update
 		upd.Version = version
-		snapshot := map[string]any{"version": version, "ramMB": ramMB, "shortcut": a.shortcutMessage, "update": upd, "updateResult": updateResult, "updating": a.updating, "config": a.config, "running": a.running, "busy": a.busy, "status": a.status, "error": a.lastError, "transcript": a.transcript, "history": append([]News(nil), a.history...), "url": baseURL + "/overlay", "devices": append([]Device(nil), a.deviceCache...)}
+		snapshot := map[string]any{"version": version, "ramMB": ramMB, "shortcut": a.shortcutMessage, "update": upd, "updateResult": updateResult, "updating": a.updating, "models":a.modelStatus, "config": a.config, "running": a.running, "busy": a.busy, "status": a.status, "error": a.lastError, "transcript": a.transcript, "history": append([]News(nil), a.history...), "url": baseURL + "/overlay", "devices": append([]Device(nil), a.deviceCache...)}
 		a.mu.Unlock()
 		jsonOut(w, snapshot)
 	})
@@ -614,9 +621,13 @@ func (a *App) handler() http.Handler {
 			e = a.checkUpdate(false)
 		case "install-update":
 			e = a.checkUpdate(true)
-		case "settings":
+		case "reinstall-model":
+ a.mu.Lock();e=a.beginModelsLocked(a.config,true);a.mu.Unlock()
+ case "cancel-model":
+ a.cancelModels()
+ case "settings":
 			a.mu.Lock()
-			if a.running || a.busy || a.updating {
+			if a.running || a.busy || a.updating || a.modelStatus.Busy {
 				e = errors.New("Сначала поставьте работу на паузу")
 			} else {
 				c := normalize(input.Config)
@@ -671,12 +682,13 @@ func main() {
 	go srv.Serve(l)
 	platformUI(a)
 	a.stop()
+ a.shutdownModels()
 	srv.Close()
 	// Let capture/Whisper shut down before returning from the process.
 	until := time.Now().Add(4 * time.Second)
 	for time.Now().Before(until) {
 		a.mu.Lock()
-		active := a.running || a.busy
+		active := a.running || a.busy || a.modelStatus.Busy
 		a.mu.Unlock()
 		if !active {
 			break

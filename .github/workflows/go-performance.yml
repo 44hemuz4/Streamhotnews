@@ -2,7 +2,7 @@ name: Build and publish Go preview
 on:
   push:
     branches: [go-migration]
-    paths: ['.github/workflows/go-performance.yml']
+    paths: ['.github/workflows/go-performance.yml', 'source/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,15 +40,15 @@ jobs:
           mkdir -p dist/StreamSvodka-Go-preview
           cp StreamSvodka-Go-preview.exe dist/StreamSvodka-Go-preview/
           cp SETUP_AI.cmd setup-ai.ps1 README_RU.txt PERFORMANCE_PREVIEW.md dist/StreamSvodka-Go-preview/
-          (cd dist && zip -qr StreamSvodka-Go-preview-preview1-windows-x64.zip StreamSvodka-Go-preview)
-          (cd dist && sha256sum StreamSvodka-Go-preview-preview1-windows-x64.zip > StreamSvodka-Go-preview-preview1-windows-x64.zip.sha256)
-          printf '%s\n' 'СтримСводка уже на Go: оптимизированы ожидание новостей OBS, буфер истории и блокировки при обработке состояния. Настройки и OBS URL сохранены. Для распознавания нужны локальные Whisper и Ollama.' '' 'ВНИМАНИЕ: экспериментальный pre-release. Распакуйте отдельно, не поверх стабильного приложения; не запускайте старый и новый экземпляры одновременно. Модели распознавания не включены. RAM/FPS на реальном ПК и интеграция с Windows/OBS не измерены. Обычные автообновления и стабильный релиз не изменены.' > dist/release-notes.md
+          (cd dist && zip -qr StreamSvodka-Go-preview-preview2-windows-x64.zip StreamSvodka-Go-preview)
+          (cd dist && sha256sum StreamSvodka-Go-preview-preview2-windows-x64.zip > StreamSvodka-Go-preview-preview2-windows-x64.zip.sha256)
+          printf '%s\n' 'СтримСводка уже на Go: оптимизированы ожидание новостей OBS, буфер истории и блокировки при обработке состояния. Настройки и OBS URL сохранены. Для распознавания нужны локальные Whisper и Ollama.' '' 'ВНИМАНИЕ: экспериментальный pre-release. Распакуйте отдельно, не поверх стабильного приложения; не запускайте старый и новый экземпляры одновременно. Автоустановка Whisper и проверка Qwen из панели; кнопка повторной установки с отменой и проверкой SHA-256. Модели загружаются по требованию, не входят в ZIP. RAM/FPS на реальном ПК и интеграция с Windows/OBS не измерены. Обычные автообновления и стабильный релиз не изменены.' > dist/release-notes.md
       - name: Publish preview only
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag='go-preview-1'
+          tag='go-preview-2'
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Preview already exists; refusing to overwrite."
             exit 0
@@ -57,4 +57,4 @@ jobs:
             echo "Tag already exists; refusing to overwrite."
             exit 1
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title 'СтримСводка — Go Performance Preview 1' --notes-file dist/release-notes.md dist/StreamSvodka-Go-preview-preview1-windows-x64.zip dist/StreamSvodka-Go-preview-preview1-windows-x64.zip.sha256
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title 'СтримСводка — Go Performance Preview 2' --notes-file dist/release-notes.md dist/StreamSvodka-Go-preview-preview2-windows-x64.zip dist/StreamSvodka-Go-preview-preview2-windows-x64.zip.sha256

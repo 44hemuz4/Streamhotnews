@@ -204,7 +204,7 @@ func (a *App) checkUpdate(install bool) error {
 		a.mu.Unlock()
 		return errors.New("Обновление уже выполняется")
 	}
-	if install && (a.running || a.busy || a.lockJob) {
+	if install && (a.running || a.busy || a.lockJob || a.modelStatus.Busy) {
 		a.mu.Unlock()
 		return errors.New("Поставьте анализ на паузу перед обновлением")
 	}
