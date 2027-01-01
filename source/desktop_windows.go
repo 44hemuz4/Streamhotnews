@@ -97,3 +97,17 @@ func workingSetMB() float64 {
 	}
 	return float64(m.WorkingSetSize) / (1024 * 1024)
 }
+
+func launchPreview(exe string) error {
+	script := `$ErrorActionPreference='Stop'
+ try {
+ Wait-Process -Id ([int]$env:SVODKA_PID) -Timeout 45 -ErrorAction SilentlyContinue
+ if(Get-Process -Id ([int]$env:SVODKA_PID) -ErrorAction SilentlyContinue){throw 'Application did not close'}
+ Start-Process -FilePath $env:SVODKA_BETA -WorkingDirectory ([IO.Path]::GetDirectoryName($env:SVODKA_BETA))
+ } catch { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'StreamSvodka Beta') }`
+	c := psCommand(context.Background(), script, "SVODKA_BETA="+exe, "SVODKA_PID="+strconv.Itoa(os.Getpid()))
+	if e := c.Start(); e != nil {
+		return e
+	}
+	return c.Process.Release()
+}

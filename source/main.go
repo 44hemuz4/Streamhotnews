@@ -532,9 +532,10 @@ func (a *App) handler() http.Handler {
 			return
 		}
 		var input struct {
-			Action string
-			Text   string
-			Config Config
+			Action  string
+			Channel string
+			Text    string
+			Config  Config
 		}
 		if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&input); e != nil {
 			http.Error(w, "Invalid input", 400)
@@ -559,9 +560,9 @@ func (a *App) handler() http.Handler {
 			a.shortcutMessage = message
 			a.mu.Unlock()
 		case "check-update":
-			e = a.checkUpdate(false)
+			e = a.checkUpdate(false, input.Channel)
 		case "install-update":
-			e = a.checkUpdate(true)
+			e = a.checkUpdate(true, input.Channel)
 		case "settings":
 			a.mu.Lock()
 			if a.running || a.busy || a.updating {

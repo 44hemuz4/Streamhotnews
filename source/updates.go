@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,12 +13,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
-const version = "1.2.0"
+const version = "1.2.1"
 const repoURL = "https://github.com/44hemuz4/Streamhotnews"
 const releaseAPI = "https://api.github.com/repos/44hemuz4/Streamhotnews/releases/latest"
 const assetName = "StreamSvodka.exe"
@@ -29,11 +31,14 @@ type ReleaseAsset struct {
 	Size   int64  `json:"size"`
 }
 type Release struct {
-	Tag    string         `json:"tag_name"`
-	Body   string         `json:"body"`
-	Assets []ReleaseAsset `json:"assets"`
+	Prerelease bool           `json:"prerelease"`
+	Draft      bool           `json:"draft"`
+	Tag        string         `json:"tag_name"`
+	Body       string         `json:"body"`
+	Assets     []ReleaseAsset `json:"assets"`
 }
 type UpdateState struct {
+	Channel   string `json:"channel"`
 	Version   string `json:"version"`
 	Latest    string `json:"latest"`
 	Status    string `json:"status"`
@@ -117,7 +122,7 @@ func latestRelease(ctx context.Context) (Release, error) {
 	}
 	defer resp.Body.Close()
 	e = json.NewDecoder(io.LimitReader(resp.Body, 512<<10)).Decode(&r)
-	if _, ok := versionParts(r.Tag); !ok && e == nil {
+	if _, ok := versionParts(r.Tag); (!ok || r.Prerelease || r.Draft) && e == nil {
 		e = errors.New("У релиза нет корректной версии")
 	}
 	return r, e
@@ -135,7 +140,7 @@ func checksum(ctx context.Context, r Release, a ReleaseAsset) (string, error) {
 	if b, e := hex.DecodeString(d); e == nil && len(b) == 32 {
 		return strings.ToLower(d), nil
 	}
-	sum, ok := findAsset(r, assetName+".sha256")
+	sum, ok := findAsset(r, a.Name+".sha256")
 	if !ok {
 		return "", errors.New("В релизе отсутствует SHA256")
 	}
@@ -159,8 +164,11 @@ func checksum(ctx context.Context, r Release, a ReleaseAsset) (string, error) {
 	return d, nil
 }
 func downloadUpdate(ctx context.Context, root string, r Release) (string, string, error) {
-	a, ok := findAsset(r, assetName)
-	if !ok || a.Size <= 0 || a.Size > 40<<20 {
+	return downloadAsset(ctx, root, r, assetName)
+}
+func downloadAsset(ctx context.Context, root string, r Release, name string) (string, string, error) {
+	a, ok := findAsset(r, name)
+	if !ok || a.Size <= 0 || a.Size > 80<<20 {
 		return "", "", errors.New("В релизе нет корректного EXE")
 	}
 	sum, e := checksum(ctx, r, a)
@@ -198,7 +206,15 @@ func downloadUpdate(ctx context.Context, root string, r Release) (string, string
 	success = true
 	return path, sum, nil
 }
-func (a *App) checkUpdate(install bool) error {
+func (a *App) checkUpdate(install bool, channels ...string) error {
+	channel := "stable"
+	if len(channels) > 0 && channels[0] != "" {
+		channel = channels[0]
+	}
+	if channel != "stable" && channel != "beta" {
+		return errors.New("Неизвестный канал обновлений")
+	}
+
 	a.mu.Lock()
 	if a.update.Busy {
 		a.mu.Unlock()
@@ -209,6 +225,10 @@ func (a *App) checkUpdate(install bool) error {
 		return errors.New("Поставьте анализ на паузу перед обновлением")
 	}
 	a.update.Busy = true
+	a.update.Channel = channel
+	a.update.Available = false
+	a.update.Latest = ""
+	a.update.Notes = ""
 	a.update.Error = ""
 	a.update.Status = "Проверяю GitHub…"
 	if install {
@@ -228,13 +248,20 @@ func (a *App) checkUpdate(install bool) error {
 				a.update.Error = cut(e.Error(), 400)
 			}
 		}
-		r, e := latestRelease(ctx)
+		var r Release
+		var e error
+		name := assetName
+		if channel == "beta" {
+			r, name, e = latestPreview(ctx)
+		} else {
+			r, e = latestRelease(ctx)
+		}
 		if e != nil {
 			finish(e, "Проверка не удалась")
 			return
 		}
-		_, assetOK := findAsset(r, assetName)
-		available := newer(r.Tag) && assetOK
+		_, assetOK := findAsset(r, name)
+		available := (channel == "beta" || newer(r.Tag)) && assetOK
 		a.mu.Lock()
 		a.update.Latest = r.Tag
 		a.update.Notes = cut(r.Body, 3500)
@@ -255,6 +282,31 @@ func (a *App) checkUpdate(install bool) error {
 		a.mu.Lock()
 		a.update.Status = "Скачиваю и проверяю SHA256…"
 		a.mu.Unlock()
+		if channel == "beta" {
+			p, _, e := downloadAsset(ctx, a.root, r, name)
+			if e != nil {
+				finish(e, "Загрузка Beta не удалась")
+				return
+			}
+			defer os.Remove(p)
+			a.mu.Lock()
+			c := a.config
+			a.mu.Unlock()
+			exe, e := installPreview(a.root, p, r.Tag, c)
+			os.Remove(p)
+			if e == nil {
+				e = launchPreview(exe)
+			}
+			if e != nil {
+				finish(e, "Не удалось установить Beta")
+				return
+			}
+			a.mu.Lock()
+			a.update.Status = "Запускаю Beta отдельно…"
+			a.mu.Unlock()
+			requestExit()
+			return
+		}
 		p, sum, e := downloadUpdate(ctx, a.root, r)
 		if e != nil {
 			finish(e, "Загрузка не удалась")
@@ -284,4 +336,173 @@ func (a *App) previousUpdateResult() string {
 		return ""
 	}
 	return cut(string(b), 350)
+}
+
+var previewTag = regexp.MustCompile(`^go-preview-([1-9][0-9]{0,5})$`)
+
+const previewDir = "StreamSvodka-Go-preview"
+const previewExe = previewDir + ".exe"
+
+func latestPreview(ctx context.Context) (Release, string, error) {
+	var releases []Release
+	resp, e := getGit(ctx, "https://api.github.com/repos/44hemuz4/Streamhotnews/releases?per_page=30")
+	if e != nil {
+		return Release{}, "", e
+	}
+	defer resp.Body.Close()
+	if e = json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&releases); e != nil {
+		return Release{}, "", e
+	}
+	best := 0
+	var chosen Release
+	name := ""
+	for _, r := range releases {
+		m := previewTag.FindStringSubmatch(r.Tag)
+		if len(m) != 2 || r.Draft || !r.Prerelease {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		file := previewDir + "-preview" + m[1] + "-windows-x64.zip"
+		a, ok := findAsset(r, file)
+		_, sum := findAsset(r, file+".sha256")
+		if ok && a.Size > 0 && a.Size <= 80<<20 && (sum || strings.HasPrefix(a.Digest, "sha256:")) && n > best {
+			best = n
+			chosen = r
+			name = file
+		}
+	}
+	if best == 0 {
+		return Release{}, "", errors.New("Нет опубликованной Beta")
+	}
+	return chosen, name, nil
+}
+func extractPreview(path, stage string) error {
+	z, e := zip.OpenReader(path)
+	if e != nil {
+		return e
+	}
+	defer z.Close()
+	if len(z.File) > 32 {
+		return errors.New("Слишком много файлов Beta")
+	}
+	allowed := map[string]bool{previewExe: true, "SETUP_AI.cmd": true, "setup-ai.ps1": true, "README_RU.txt": true, "PERFORMANCE_PREVIEW.md": true}
+	seen := map[string]bool{}
+	var total uint64
+	for _, f := range z.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		name := strings.TrimPrefix(f.Name, previewDir+"/")
+		if f.Name != previewDir+"/"+name || !allowed[name] || seen[strings.ToLower(name)] || !f.Mode().IsRegular() {
+			return errors.New("Небезопасный архив Beta")
+		}
+		seen[strings.ToLower(name)] = true
+		total += f.UncompressedSize64
+		if total > 80<<20 {
+			return errors.New("Архив Beta слишком большой")
+		}
+		r, e := f.Open()
+		if e != nil {
+			return e
+		}
+		o, e := os.OpenFile(filepath.Join(stage, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			r.Close()
+			return e
+		}
+		n, e := io.Copy(o, io.LimitReader(r, int64(f.UncompressedSize64)+1))
+		ce := o.Close()
+		r.Close()
+		if e != nil {
+			return e
+		}
+		if ce != nil {
+			return ce
+		}
+		if uint64(n) != f.UncompressedSize64 {
+			return errors.New("Размер файла Beta неверен")
+		}
+	}
+	exe, e := os.Open(filepath.Join(stage, previewExe))
+	if e != nil {
+		return e
+	}
+	defer exe.Close()
+	var magic [2]byte
+	if _, e = io.ReadFull(exe, magic[:]); e != nil || string(magic[:]) != "MZ" {
+		return errors.New("В архиве отсутствует Windows EXE")
+	}
+	return nil
+}
+func pathNoLink(path string) error {
+	f, e := os.Lstat(path)
+	if os.IsNotExist(e) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	if f.Mode()&os.ModeSymlink != 0 {
+		return errors.New("Ссылка в папке Beta")
+	}
+	return nil
+}
+func installPreview(root, archive, tag string, c Config) (string, error) {
+	if !previewTag.MatchString(tag) {
+		return "", errors.New("Некорректный тег Beta")
+	}
+	beta := filepath.Join(root, "beta")
+	if e := pathNoLink(beta); e != nil {
+		return "", e
+	}
+	if e := os.MkdirAll(beta, 0700); e != nil {
+		return "", e
+	}
+	target := filepath.Join(beta, tag)
+	if e := pathNoLink(target); e != nil {
+		return "", e
+	}
+	stage, e := os.MkdirTemp(beta, ".preview-")
+	if e != nil {
+		return "", e
+	}
+	defer os.RemoveAll(stage)
+	if e = extractPreview(archive, stage); e != nil {
+		return "", e
+	}
+	if _, e = os.Stat(target); e == nil {
+		old := filepath.Join(target, previewExe)
+		if e = pathNoLink(old); e != nil {
+			return "", e
+		}
+		a, e := os.ReadFile(old)
+		if e != nil {
+			return "", e
+		}
+		b, e := os.ReadFile(filepath.Join(stage, previewExe))
+		if e != nil {
+			return "", e
+		}
+		if sha256.Sum256(a) != sha256.Sum256(b) {
+			return "", errors.New("Beta уже существует и отличается; переименуйте папку вручную")
+		}
+		return old, nil
+	}
+	if !filepath.IsAbs(c.Whisper) {
+		c.Whisper = filepath.Join(root, c.Whisper)
+	}
+	if !filepath.IsAbs(c.SpeechModel) {
+		c.SpeechModel = filepath.Join(root, c.SpeechModel)
+	}
+	settings, e := json.MarshalIndent(c, "", "  ")
+	if e != nil {
+		return "", e
+	}
+	if e = os.WriteFile(filepath.Join(stage, "settings.json"), settings, 0600); e != nil {
+		return "", e
+	}
+	if e = os.Rename(stage, target); e != nil {
+		return "", e
+	}
+	return filepath.Join(target, previewExe), nil
 }

@@ -19,3 +19,7 @@ func workingSetMB() float64 {
 	runtime.ReadMemStats(&m)
 	return float64(m.HeapAlloc) / (1024 * 1024)
 }
+
+func launchPreview(string) error {
+	return errors.New("Beta доступна только на Windows")
+}

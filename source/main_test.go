@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -125,7 +126,7 @@ func TestIntroSettingAndMigration(t *testing.T) {
 }
 
 func TestUpdateSafety(t *testing.T) {
-	if newer("v1.2.0") || newer("v1.1.9") || !newer("v1.2.1") || newer("v1.3.0-beta") {
+	if newer("v1.2.0") || newer("v1.1.9") || !newer("v1.2.2") || newer("v1.3.0-beta") {
 		t.Fatal("version comparison")
 	}
 	a := ReleaseAsset{Name: "StreamSvodka.exe", URL: "https://github.com/44hemuz4/Streamhotnews/releases/download/v1.3.0/StreamSvodka.exe"}
@@ -135,5 +136,62 @@ func TestUpdateSafety(t *testing.T) {
 	a.URL = "https://evil.example/44hemuz4/Streamhotnews/releases/download/v1.3.0/StreamSvodka.exe"
 	if safeAsset(a, "v1.3.0") {
 		t.Fatal("untrusted asset accepted")
+	}
+}
+
+func TestPreviewSeparateInstall(t *testing.T) {
+	root := t.TempDir()
+	original := filepath.Join(root, "StreamSvodka.exe")
+	if e := os.WriteFile(original, []byte("stable"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	archive := filepath.Join(root, "beta.zip")
+	f, e := os.Create(archive)
+	if e != nil {
+		t.Fatal(e)
+	}
+	z := zip.NewWriter(f)
+	w, e := z.Create(previewDir + "/" + previewExe)
+	if e != nil {
+		t.Fatal(e)
+	}
+	w.Write([]byte("MZpreview"))
+	z.Close()
+	f.Close()
+	c := defaults()
+	exe, e := installPreview(root, archive, "go-preview-1", c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if exe != filepath.Join(root, "beta", "go-preview-1", previewExe) {
+		t.Fatal(exe)
+	}
+	b, _ := os.ReadFile(original)
+	if string(b) != "stable" {
+		t.Fatal("stable changed")
+	}
+	b, _ = os.ReadFile(filepath.Join(filepath.Dir(exe), "settings.json"))
+	var saved Config
+	if e = json.Unmarshal(b, &saved); e != nil || !filepath.IsAbs(saved.Whisper) {
+		t.Fatal("settings not migrated", e)
+	}
+	if _, e = installPreview(root, archive, "go-preview-1", c); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = installPreview(root, archive, "../bad", c); e == nil {
+		t.Fatal("unsafe tag accepted")
+	}
+}
+func TestPreviewUnsafeArchive(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, "bad.zip")
+	f, _ := os.Create(p)
+	z := zip.NewWriter(f)
+	w, _ := z.Create(previewDir + "/../evil.exe")
+	w.Write([]byte("bad"))
+	z.Close()
+	f.Close()
+	if e := extractPreview(p, root); e == nil {
+		t.Fatal("unsafe archive accepted")
 	}
 }
