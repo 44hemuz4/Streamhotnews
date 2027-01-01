@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>СтримСводка • OBS</title>
+<style>
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;font-family:"Segoe UI",Arial,sans-serif}
+html.preview-mode,html.preview-mode body{background-color:#0a192a;background-image:linear-gradient(45deg,#162d45 25%,transparent 25%),linear-gradient(-45deg,#162d45 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#162d45 75%),linear-gradient(-45deg,transparent 75%,#162d45 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0}
+.stage{--red:#d52537;--red2:#971626;--navy:#0b2854;--blue:#174e94;--sky:#b8d5f1;--paper:#f0f5fa;--ink:#112b4d;--light:#ecf6ff;position:absolute;inset:0;pointer-events:none;color:var(--light)}
+.stage.mono{--red:#505863;--red2:#292d35;--navy:#19222e;--blue:#444e60;--sky:#d4d7de;--paper:#f4f4f5;--ink:#191f29}
+.stage.blue{--red:#3078ce;--red2:#124783;--navy:#0a1e42;--blue:#2760a2;--sky:#d0e6fa;--paper:#eef7ff;--ink:#123252}
+.intro,.bulletin{opacity:0;visibility:hidden;transition:opacity 260ms ease,transform 320ms cubic-bezier(.2,.8,.2,1),visibility 260ms;will-change:auto}
+.intro{position:absolute;width:72%;left:14%;top:30%;height:40%;overflow:hidden;transform:translateY(2vw) scale(.97);background:linear-gradient(125deg,#101d3c 3%,var(--navy) 38%,var(--blue) 78%,#b1d5f3 100%);box-shadow:0 1.2vw 3vw #06122965;border:.12vw solid #a6c9eb80}
+.stage.intro-on .intro{opacity:1;visibility:visible;transform:translateY(0) scale(1)}
+.intro:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 4.9%,#c6def51a 5%),repeating-linear-gradient(0deg,transparent 0 14.8%,#a7c8e61c 15%);mask-image:linear-gradient(90deg,transparent,#000)}
+.intro:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1.1%;background:var(--red)}
+.orbit{position:absolute;border:.16vw solid #cde7ff52;border-radius:50%;width:64%;height:64%;right:-3%;top:16%;transform:rotate(-27deg);box-shadow:0 0 0 .45vw #d5e8ff0b}
+.orbit.second{width:78%;height:95%;right:-7%;top:-1%;transform:rotate(25deg);border-color:#e3f2ff2e}
+.globe{position:absolute;right:2.6%;top:50%;width:min(22vw,36vh);height:min(22vw,36vh);aspect-ratio:1;transform:translateY(-50%);border-radius:50%;overflow:hidden;border:.15vw solid #d5eaff9c;background:radial-gradient(circle at 30% 25%,#e0f4ff 0%,#9fbfdf 22%,#487cae 52%,#1a4681 75%,#132b5a 100%);box-shadow:inset -.9vw -.8vw 2.4vw #071e4b7f,0 0 2vw #b9dcff42}
+.stage.intro-on .globe{animation:globeIn 1200ms cubic-bezier(.16,.7,.25,1) both}
+@keyframes globeIn{from{transform:translateY(-50%) rotate(-18deg) scale(.86)}to{transform:translateY(-50%) rotate(0) scale(1)}}
+.stage.intro-on .diagonal{animation:sweep 1150ms ease-out both}
+@keyframes sweep{from{transform:translateX(6vw) skewX(-31deg);opacity:.2}to{transform:translateX(0) skewX(-31deg);opacity:1}}
+.globe .m,.globe .l{position:absolute;border:.09vw solid #f1f8ff70;border-radius:50%;inset:0}
+.globe .m.one{left:16%;right:16%}.globe .m.two{left:35%;right:35%}
+.globe .l.one{top:12%;bottom:64%;left:7%;right:7%}.globe .l.two{top:37%;bottom:37%;left:0;right:0}.globe .l.three{top:64%;bottom:12%;left:7%;right:7%}
+.globe .track{position:absolute;left:-9%;right:-9%;height:17%;top:44%;background:linear-gradient(90deg,var(--red2),var(--red),#ec5964);transform:rotate(-28deg);box-shadow:0 .2vw .5vw #0923484d;border-top:.1vw solid #ffbdc963}
+.globe .shine{position:absolute;inset:0;background:radial-gradient(circle at 28% 22%,#ffffff38,transparent 48%)}
+.diagonal{position:absolute;top:-30%;right:31%;height:165%;width:10%;transform:skewX(-31deg);background:linear-gradient(90deg,#c1d9fa1c,#eff7ff47,#c5e0ff14)}
+.diagonal.small{right:25%;width:2.1%;background:#dfedff32}
+.intro-copy{position:absolute;left:5.5%;top:25%;width:60%;z-index:2}
+.network{display:inline-flex;align-items:center;gap:.55vw;text-transform:uppercase;letter-spacing:.13em;font-weight:700;font-size:1.22vw;color:#e3f0ff}
+.network:before{content:"";display:inline-block;width:.58vw;height:.58vw;background:var(--red);box-shadow:0 0 0 .12vw #ffffff32}
+.intro-title{font-size:4.7vw;font-weight:800;line-height:1.07;letter-spacing:-.04em;margin:.7vw 0 .9vw;text-shadow:0 .2vw .7vw #0a214c66}
+.intro-tag{display:inline-block;background:linear-gradient(100deg,var(--red2),var(--red));font-weight:750;font-size:1.32vw;letter-spacing:.1em;padding:.5vw 1.4vw;clip-path:polygon(0 0,100% 0,96% 100%,0 100%)}
+.intro-meta{position:absolute;right:2.2%;bottom:4%;font-size:.85vw;letter-spacing:.10em;font-weight:650;color:#fff;background:#0b2854b8;padding:.35vw .7vw;border-left:.16vw solid var(--red)}
+.bulletin{position:absolute;left:4%;right:4%;bottom:5%;transform:translateY(2vw);filter:none}
+.stage.news-on .bulletin{opacity:1;visibility:visible;transform:translateY(0)}
+.topbar{display:flex;align-items:center;width:100%;height:2.8vw;background:linear-gradient(100deg,var(--navy) 0%,var(--blue) 70%,#2d5990 100%);border-top:.08vw solid #b3d2ee70;box-shadow:0 .3vw .8vw #07234c30}
+.urgent{display:flex;align-items:center;height:100%;background:linear-gradient(100deg,var(--red2),var(--red));padding:0 2.1vw 0 1.3vw;clip-path:polygon(0 0,100% 0,94% 100%,0 100%);font-size:1.35vw;font-weight:800;letter-spacing:.055em;white-space:nowrap}
+.program{font-size:1.07vw;text-transform:uppercase;letter-spacing:.13em;margin-left:.9vw;font-weight:650}
+.broadcast-label{margin-left:auto;margin-right:1.05vw;display:flex;align-items:center;gap:.45vw;letter-spacing:.1em;font-size:.95vw;color:#ecf6ff;white-space:nowrap}
+.broadcast-label:before{content:"";width:.46vw;height:.46vw;background:var(--red);border-radius:50%}
+.headline-wrap{display:flex;position:relative;background:linear-gradient(110deg,#fff 10%,var(--paper) 66%,var(--sky) 100%);color:var(--ink);border-left:.42vw solid var(--red);overflow:hidden;box-shadow:0 .3vw 1vw #06172e4a}
+.headline-wrap:after{content:"";position:absolute;right:-1.5vw;top:-2vw;bottom:-2vw;width:8vw;transform:skewX(-29deg);background:linear-gradient(90deg,#92b9e030,#ffffff50);border-left:.12vw solid #ffffff69;pointer-events:none}
+.headline{position:relative;z-index:1;padding:1.04vw 2.3vw 1.1vw 1.5vw;font-size:2.65vw;font-weight:800;line-height:1.14;letter-spacing:-.022em;overflow-wrap:anywhere;width:100%}
+.headline.long{font-size:2.3vw}
+.detailbar{display:flex;align-items:stretch;background:linear-gradient(100deg,var(--navy),var(--blue));border-left:.42vw solid var(--red);border-top:.08vw solid #ffffff45;box-shadow:0 .5vw 1.4vw #06172e4a}
+.detail{flex:1;padding:.7vw 1.35vw .78vw 1.5vw;font-size:1.45vw;font-weight:500;line-height:1.22;overflow-wrap:anywhere}
+.detail.long{font-size:1.23vw}
+.clock{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.12vw;flex:0 0 8.6vw;background:#142f55a8;border-left:.08vw solid #b0d7fa66;font-variant-numeric:tabular-nums;padding:.45vw .5vw}
+.clock strong{font-size:1.48vw;font-weight:750;line-height:1}
+.clock span{font-size:.74vw;color:#c2d5ea;letter-spacing:.09em}
+.timeline{height:.26vw;background:#355778;overflow:hidden}
+.progress{background:var(--red);height:100%;transform-origin:left;transform:scaleX(1)}
+@media(prefers-reduced-motion:reduce){.intro,.bulletin{transition:none}.stage.intro-on .globe,.stage.intro-on .diagonal{animation:none}}
+</style></head>
+<body>
+<div class="stage" id="stage">
+  <div class="intro">
+    <div class="orbit"></div><div class="orbit second"></div><div class="diagonal"></div><div class="diagonal small"></div>
+    <div class="globe" aria-hidden="true"><div class="m one"></div><div class="m two"></div><div class="l one"></div><div class="l two"></div><div class="l three"></div><div class="track"></div><div class="shine"></div></div>
+    <div class="intro-copy"><div class="network">СтримСводка</div><div class="intro-title">Срочный<br>выпуск</div><div class="intro-tag">ЭКСТРЕННЫЕ НОВОСТИ</div></div><div class="intro-meta">САТИРИЧЕСКИЙ ЭФИР</div>
+  </div>
+  <div class="bulletin" id="bulletin">
+    <div class="topbar"><div class="urgent">СРОЧНО</div><div class="program">СтримСводка</div><div class="broadcast-label">САТИРА · ЭФИР</div></div>
+    <div class="headline-wrap"><div class="headline" id="headline"></div></div>
+    <div class="detailbar"><div class="detail" id="detail"></div><div class="clock"><strong id="clock">00:00</strong><span>ВЫПУСК</span></div></div>
+    <div class="timeline"><div class="progress" id="progress"></div></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const stage=$('stage'),headline=$('headline'),detail=$('detail'),progress=$('progress'),clock=$('clock');
+const preview=new URLSearchParams(location.search).has('preview');
+if(preview)document.documentElement.classList.add('preview-mode');
+let current='',hideTimer=0,introTimer=0,ctx,generation=0;
+function beep(volume){
+ if(preview||!volume)return;
+ try{ctx=ctx||new(window.AudioContext||window.webkitAudioContext)();ctx.resume().then(()=>{
+ const t=ctx.currentTime,osc=ctx.createOscillator(),gain=ctx.createGain();
+ osc.type='sine';osc.frequency.setValueAtTime(930,t);osc.frequency.exponentialRampToValueAtTime(400,t+.23);
+ gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(Math.max(.0002,volume/100*.16),t+.035);gain.gain.exponentialRampToValueAtTime(.0001,t+.25);
+ osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.26);
+ }).catch(()=>{});}catch{}
+}
+function hide(){
+ generation++;clearTimeout(hideTimer);clearTimeout(introTimer);
+ stage.classList.remove('intro-on','news-on');current='';
+}
+function show(n){
+ const now=Date.now();
+ if(!n.id||n.expires<=now){if(current)hide();return}
+ if(n.id===current)return;
+ hide();current=n.id;const id=generation;
+ stage.className='stage '+(['red','blue','mono'].includes(n.theme)?n.theme:'red');
+ headline.textContent=n.headline;detail.textContent=n.detail;
+ headline.classList.toggle('long',n.headline.length>85);
+ detail.classList.toggle('long',n.detail.length>150);
+ clock.textContent=new Date(n.created).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+ const remain=n.expires-now,total=n.expires-n.created;
+ const introLength=n.intro?Math.min(1500,total*.23):0;
+ const introRemaining=Math.max(0,introLength-(now-n.created));
+ function bulletin(){
+  if(id!==generation)return;
+  stage.classList.remove('intro-on');stage.classList.add('news-on');
+  const duration=Math.max(0,n.expires-Date.now());
+  progress.style.transition='none';progress.style.transform='scaleX('+Math.min(1,duration/total)+')';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(id!==generation)return;
+    progress.style.transition='transform '+duration+'ms linear';progress.style.transform='scaleX(0)';
+  }));
+ }
+ if(introRemaining>100){stage.classList.add('intro-on');introTimer=setTimeout(bulletin,introRemaining)}
+ else bulletin();
+ if(n.sound&&now-n.created<1800)beep(n.volume);
+ hideTimer=setTimeout(()=>{if(id===generation)hide()},remain);
+}
+async function loop(){
+ try{const r=await fetch('/api/news',{cache:'no-store'});if(r.ok)show(await r.json());else if(current)hide()}
+ catch{if(current)hide()}
+ setTimeout(loop,preview&&document.hidden?2500:500);
+}
+loop();
+</script>
+</body></html>

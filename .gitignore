@@ -1,0 +1,13 @@
+/StreamSvodka.exe
+/StreamSvodka.exe.sha256
+/source/app.ico
+/source/icon_windows_amd64.syso
+/source/web/icon.png
+/settings.json
+/whisper/
+/speech-*/
+/update-*.download
+/update-result.txt
+/*.previous
+/dist/
+/StreamSvodka_v*.zip

@@ -1,0 +1,45 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.24.4'
+          cache: false
+      - name: Generate icon and test
+        working-directory: source
+        run: |
+          go run ./cmd/makeicon
+          go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico app.ico -o icon_windows_amd64.syso
+          go test ./...
+      - name: Build Windows EXE and package
+        run: |
+          VERSION="$(cat VERSION | tr -d '\r\n')"
+          grep -q "const version = \"$VERSION\"" source/updates.go
+          (cd source && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -o ../StreamSvodka.exe .)
+          sha256sum StreamSvodka.exe > StreamSvodka.exe.sha256
+          mkdir -p dist/StreamSvodka
+          cp StreamSvodka.exe StreamSvodka.exe.sha256 SETUP_AI.cmd setup-ai.ps1 README_RU.txt CHANGELOG_RU.txt BUILD.cmd dist/StreamSvodka/
+          cp -r source dist/StreamSvodka/
+          (cd dist && zip -qr "../StreamSvodka_v$VERSION.zip" StreamSvodka)
+      - name: Publish new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(cat VERSION | tr -d '\r\n')"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Version already released; not replacing assets."
+          else
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "СтримСводка $VERSION" --notes-file CHANGELOG_RU.txt StreamSvodka.exe StreamSvodka.exe.sha256 "StreamSvodka_v$VERSION.zip"
+          fi
