@@ -128,7 +128,7 @@ func TestIntroSettingAndMigration(t *testing.T) {
 }
 
 func TestUpdateSafety(t *testing.T) {
-	if newer("v1.2.0") || newer("v1.1.9") || !newer("v1.2.4") || newer("v1.3.0-beta") {
+	if newer("v1.2.0") || newer("v1.1.9") || newer("v"+version) || !newer("v99.0.0") || newer("v1.3.0-beta") {
 		t.Fatal("version comparison")
 	}
 	a := ReleaseAsset{Name: "StreamSvodka.exe", URL: "https://github.com/44hemuz4/Streamhotnews/releases/download/v1.3.0/StreamSvodka.exe"}

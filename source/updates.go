@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "1.2.3"
+const version = "1.2.4"
 const repoURL = "https://github.com/44hemuz4/Streamhotnews"
 const releaseAPI = "https://api.github.com/repos/44hemuz4/Streamhotnews/releases/latest"
 const assetName = "StreamSvodka.exe"
