@@ -1,0 +1,42 @@
+name: Windows EXE installer
+on:
+  push:
+    branches: [main]
+    paths: ['installer/**', '.github/workflows/installer.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (blank = current version)'
+        required: false
+        type: string
+  release:
+    types: [published]
+  workflow_run:
+    workflows: ['Windows release']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: windows-exe-installer
+  cancel-in-progress: false
+jobs:
+  installer:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Build, test and publish installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP_TAG: ${{ inputs.tag || github.event.release.tag_name || '' }}
+        run: ./installer/build.ps1 -Tag "$env:SETUP_TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-Setup-x64
+          path: out/*
